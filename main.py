@@ -84,3 +84,4 @@ if __name__ == "__main__":
         os.makedirs(os.path.dirname(output), exist_ok=True)
         download_stream(url, output)
         print("---")
+        
