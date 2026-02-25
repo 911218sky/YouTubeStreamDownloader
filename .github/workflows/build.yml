@@ -1,0 +1,51 @@
+name: Build Executables
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: YouTubeStreamDownloader-windows.exe
+            build_name: main.exe
+          - os: ubuntu-latest
+            artifact: YouTubeStreamDownloader-linux
+            build_name: main
+          - os: macos-latest
+            artifact: YouTubeStreamDownloader-macos
+            build_name: main
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install pyinstaller yt-dlp
+
+      - name: Build executable
+        run: |
+          pyinstaller --onefile --name main main.py
+
+      - name: Rename artifact
+        shell: bash
+        run: |
+          mv dist/${{ matrix.build_name }} dist/${{ matrix.artifact }}
+
+      - name: Upload Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ matrix.artifact }}

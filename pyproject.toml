@@ -1,0 +1,8 @@
+[project]
+name = "youtubestreamdownloader"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "tk>=0.1.0",
+    "yt-dlp>=2026.2.21",
+]
