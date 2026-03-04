@@ -5,6 +5,15 @@ import re
 import shutil
 import signal
 
+_part_cache: dict[str, tuple[float, list[str]]] = {}
+def _env_int(key: str, default: int) -> int:
+    try:
+        v: str | None = os.environ.get(key)
+        return int(v) if v is not None else default
+    except Exception:
+        return default
+INACTIVITY_FINALIZE_SECONDS: int = _env_int("YSDL_INACTIVITY_FINALIZE_SECS", 0)
+
 
 def get_title(url: str) -> str:
     """Fetch video title using yt-dlp."""
@@ -22,22 +31,36 @@ def get_title(url: str) -> str:
 
 def downloaded_size(output_filename: str) -> int:
     try:
-        size: int = 0
-        candidates: list[str] = [output_filename, f"{output_filename}.part"]
         dirname: str = os.path.dirname(output_filename) or "."
         stem: str = os.path.splitext(os.path.basename(output_filename))[0]
+        candidates: set[str] = {output_filename, f"{output_filename}.part"}
+        total: int = 0
+        for p in candidates:
+            if os.path.isfile(p):
+                total += os.path.getsize(p)
+        part_paths: list[str] = []
         try:
-            for name in os.listdir(dirname):
-                if name.startswith(stem) and name.endswith(".part"):
-                    path: str = os.path.join(dirname, name)
-                    if os.path.isfile(path):
-                        size += os.path.getsize(path)
+            dir_mtime: float = os.stat(dirname).st_mtime
         except Exception:
-            pass
-        for candidate in candidates:
-            if os.path.exists(candidate):
-                size += os.path.getsize(candidate)
-        return size
+            dir_mtime = -1.0
+        key: str = f"{dirname}|{stem}"
+        entry = _part_cache.get(key)
+        if entry and entry[0] == dir_mtime:
+            part_paths = entry[1]
+        else:
+            try:
+                for d in os.scandir(dirname):
+                    if d.is_file():
+                        n: str = d.name
+                        if n.startswith(stem) and n.endswith(".part"):
+                            part_paths.append(d.path)
+            except Exception:
+                pass
+            _part_cache[key] = (dir_mtime, part_paths)
+        for p in part_paths:
+            if p not in candidates and os.path.isfile(p):
+                total += os.path.getsize(p)
+        return total
     except Exception:
         return 0
 
@@ -51,12 +74,11 @@ def choose_downloader_args() -> list[str]:
     return []
 
 
-def wait_for_finalize(process: subprocess.Popen[bytes], output_filename: str) -> None:
-    start: float = time.time()
-    timeout: int = 300
-    while process.poll() is None and time.time() - start < timeout:
-        time.sleep(1)
-
+def wait_for_finalize(process: subprocess.Popen[bytes]) -> None:
+    try:
+        process.wait(timeout=300)
+    except Exception:
+        pass
 
 def download_stream(url: str, output_filename: str) -> None:
     """Download a livestream with auto-reconnect."""
@@ -94,13 +116,13 @@ def download_stream(url: str, output_filename: str) -> None:
                     if current_size > last_size:
                         last_size = current_size
                         last_data_received = time.time()
-                    if time.time() - last_data_received > 120:
+                    if INACTIVITY_FINALIZE_SECONDS > 0 and time.time() - last_data_received > INACTIVITY_FINALIZE_SECONDS:
                         print("Timeout, waiting for finalization...")
                         try:
                             process.send_signal(signal.SIGINT)
                         except Exception:
                             pass
-                        wait_for_finalize(process, output_filename)
+                        wait_for_finalize(process)
                         if process.poll() is None:
                             print("Finalize timeout, forcing stop")
                             process.terminate()
@@ -111,7 +133,7 @@ def download_stream(url: str, output_filename: str) -> None:
                     process.send_signal(signal.SIGINT)
                 except Exception:
                     pass
-                wait_for_finalize(process, output_filename)
+                wait_for_finalize(process)
                 if process.poll() is None:
                     print("Finalize timeout, forcing stop")
                     process.terminate()
