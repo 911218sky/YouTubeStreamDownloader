@@ -13,6 +13,7 @@ def _env_int(key: str, default: int) -> int:
     except Exception:
         return default
 INACTIVITY_FINALIZE_SECONDS: int = _env_int("YSDL_INACTIVITY_FINALIZE_SECS", 0)
+FINALIZE_TIMEOUT_SECONDS: int = _env_int("YSDL_FINALIZE_TIMEOUT_SECS", 0)
 
 
 def get_title(url: str) -> str:
@@ -76,7 +77,10 @@ def choose_downloader_args() -> list[str]:
 
 def wait_for_finalize(process: subprocess.Popen[bytes]) -> None:
     try:
-        process.wait(timeout=300)
+        if FINALIZE_TIMEOUT_SECONDS > 0:
+            process.wait(timeout=FINALIZE_TIMEOUT_SECONDS)
+        else:
+            process.wait()
     except Exception:
         pass
 
